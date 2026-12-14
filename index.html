@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ChatWave</title>
+<!--
+  ============================================================
+  ChatWave — Standalone build (Supabase backend, no Claude dependency)
+  ============================================================
+  SETUP (see SETUP.md for full steps):
+  1. Create a free project at https://supabase.com
+  2. Run schema.sql in its SQL Editor
+  3. Paste your Project URL + anon public key below
+  4. Open this file in a browser, or host it anywhere (GitHub Pages, Netlify, your own server)
+  ============================================================
+-->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.0/dist/umd/supabase.js"></script>
+<style>
+  :root{
+    --deep:#1a0f38; --primary:#6d3cf0; --primary-light:#9b6bff; --accent:#ff6f91;
+    --bg:#f6f4fc; --surface:#ffffff; --ink:#1c1530; --muted:#7a7290; --line:#e6e0f5;
+    --shadow:0 10px 30px rgba(26,15,56,.12);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#0f0a22; --surface:#1b1433; --ink:#f1edfb; --muted:#a79bc9; --line:#241a40; --shadow:0 10px 30px rgba(0,0,0,.45); }
+  }
+  *{box-sizing:border-box;}
+  html,body{height:100%;margin:0;}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);overflow:hidden;}
+  #authScreen{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:28px 24px;max-width:380px;width:100%;box-shadow:var(--shadow);}
+  .card h1{margin:0 0 4px;font-size:1.5rem;}
+  .card p{color:var(--muted);font-size:.88rem;margin:0 0 18px;}
+  .card input{width:100%;padding:11px 13px;border-radius:9px;border:1px solid var(--line);background:transparent;color:var(--ink);margin-bottom:10px;font-size:.95rem;}
+  .card button{width:100%;padding:12px;border:none;border-radius:9px;background:linear-gradient(135deg,var(--primary-light),var(--primary));color:#fff;font-weight:700;cursor:pointer;font-size:.95rem;}
+  .card button:disabled{opacity:.5;cursor:not-allowed;}
+  .switchMode{text-align:center;margin-top:14px;font-size:.85rem;color:var(--muted);cursor:pointer;}
+  .switchMode b{color:var(--primary);}
+  .errMsg{color:#c0392b;font-size:.82rem;margin:-4px 0 10px;min-height:1em;}
+  #appScreen{display:none;height:100%;}
+  #appScreen.show{display:flex;}
+  #sidebar{width:100%;max-width:330px;border-right:1px solid var(--line);display:flex;flex-direction:column;background:var(--surface);}
+  #sidebar header{background:linear-gradient(135deg,#2d1a63,var(--deep));color:#fff;padding:16px;display:flex;align-items:center;justify-content:space-between;}
+  #sidebar header h1{font-size:1.1rem;margin:0;}
+  #myIdRow{padding:8px 14px;font-size:.78rem;color:var(--muted);border-bottom:1px solid var(--line);}
+  #myIdRow b{color:var(--primary);letter-spacing:.05em;}
+  .newChatForm{display:flex;gap:6px;padding:10px;border-bottom:1px solid var(--line);}
+  .newChatForm input{flex:1;padding:9px 10px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink);}
+  .newChatForm button{padding:9px 13px;border-radius:8px;border:none;background:var(--accent);color:#2a0a1a;font-weight:700;cursor:pointer;}
+  #chatList{flex:1;overflow-y:auto;}
+  .chat-item{padding:13px 16px;border-bottom:1px solid var(--line);cursor:pointer;display:flex;align-items:center;gap:12px;}
+  .chat-item:hover{background:rgba(109,60,240,.06);}
+  .chat-item.active{background:rgba(109,60,240,.1);}
+  .avatar{width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,var(--primary-light),var(--primary));color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;flex-shrink:0;}
+  .chat-item .name{font-weight:600;font-size:.92rem;}
+  #main{flex:1;display:none;flex-direction:column;}
+  #main.show{display:flex;}
+  #chatHeader{background:linear-gradient(135deg,#2d1a63,var(--deep));color:#fff;padding:14px 16px;display:flex;align-items:center;gap:12px;}
+  #messages{flex:1;overflow-y:auto;padding:16px;}
+  .bubble{max-width:72%;padding:9px 12px;border-radius:12px;margin-bottom:8px;font-size:.93rem;}
+  .row{display:flex;}
+  .row.me{justify-content:flex-end;}
+  .bubble.in{background:var(--surface);border:1px solid var(--line);}
+  .bubble.out{background:linear-gradient(135deg,#8b5cf6,#5b2bd6);color:#fff;}
+  .bubble .sender{font-size:.72rem;font-weight:700;color:var(--primary);margin-bottom:2px;}
+  .bubble .time{font-size:.66rem;opacity:.7;margin-top:3px;text-align:right;}
+  #composer{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line);background:var(--surface);}
+  #composer input{flex:1;padding:11px 14px;border-radius:20px;border:1px solid var(--line);background:var(--bg);color:var(--ink);}
+  #composer button{width:42px;height:42px;border-radius:50%;border:none;background:var(--accent);color:#2a0a1a;cursor:pointer;}
+  #empty{flex:1;display:flex;align-items:center;justify-content:center;color:var(--muted);text-align:center;padding:30px;}
+  @media (max-width:720px){#sidebar{max-width:none;} #sidebar.hide{display:none;} .back{display:inline-block !important;}}
+  .back{display:none;background:none;border:none;color:#fff;font-size:1.2rem;cursor:pointer;}
+</style>
+</head>
+<body>
+
+<div id="authScreen">
+  <div class="card">
+    <h1>ChatWave</h1>
+    <p id="authSubtitle">Create your account to start chatting.</p>
+    <input id="nameInput" placeholder="Display name" style="display:block;">
+    <input id="emailInput" type="email" placeholder="Email" autocomplete="username">
+    <input id="passInput" type="password" placeholder="Password (min 6 characters)" autocomplete="current-password">
+    <div class="errMsg" id="authErr"></div>
+    <button id="authBtn">Create account</button>
+    <div class="switchMode" id="switchMode">Already have an account? <b>Log in</b></div>
+  </div>
+</div>
+
+<div id="appScreen">
+  <div id="sidebar">
+    <header>
+      <h1>ChatWave</h1>
+      <button id="logoutBtn" style="background:rgba(255,255,255,.15);border:none;color:#fff;border-radius:8px;padding:6px 10px;font-size:.78rem;cursor:pointer;">Logout</button>
+    </header>
+    <div id="myIdRow">Your ChatWave ID: <b id="myIdText"></b></div>
+    <form class="newChatForm" id="newChatForm">
+      <input id="targetIdInput" placeholder="Message a 6-digit ChatWave ID">
+      <button type="submit">Chat</button>
+    </form>
+    <div id="chatList"></div>
+  </div>
+  <div id="main">
+    <div id="empty">Select a chat, or message someone by their ChatWave ID.</div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// 1. CONFIGURE YOUR SUPABASE PROJECT HERE
+// ============================================================
+const SUPABASE_URL = 'YOUR_SUPABASE_PROJECT_URL';       // e.g. https://abcdefgh.supabase.co
+const SUPABASE_ANON_KEY = 'YOUR_SUPABASE_ANON_PUBLIC_KEY';
+// ============================================================
+
+const sb = (SUPABASE_URL.startsWith('http') && SUPABASE_ANON_KEY.length > 10)
+  ? supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+  : null;
+
+const $ = s => document.querySelector(s);
+let myProfile = null;
+let isSignup = true;
+let activeChatId = null;
+let activeSub = null;
+
+if(!sb){
+  $('#authScreen').innerHTML = '<div class="card"><h1>Setup needed</h1><p>Open this file and paste your Supabase Project URL and anon public key near the top of the &lt;script&gt; tag (see SETUP.md), then reload this page.</p></div>';
+} else {
+  init();
+}
+
+async function init(){
+  const { data: { session } } = await sb.auth.getSession();
+  if(session){
+    await loadProfile(session.user.id);
+    showApp();
+  }
+  sb.auth.onAuthStateChange((event, session) => {
+    if(event === 'SIGNED_OUT'){ location.reload(); }
+  });
+}
+
+$('#switchMode').addEventListener('click', ()=>{
+  isSignup = !isSignup;
+  $('#authSubtitle').textContent = isSignup ? 'Create your account to start chatting.' : 'Welcome back — log in to continue.';
+  $('#nameInput').style.display = isSignup ? 'block' : 'none';
+  $('#authBtn').textContent = isSignup ? 'Create account' : 'Log in';
+  $('#switchMode').innerHTML = isSignup ? 'Already have an account? <b>Log in</b>' : "Don't have an account? <b>Sign up</b>";
+  $('#authErr').textContent = '';
+});
+
+$('#authBtn').addEventListener('click', async ()=>{
+  const email = $('#emailInput').value.trim();
+  const password = $('#passInput').value;
+  const displayName = $('#nameInput').value.trim();
+  $('#authErr').textContent = '';
+  if(!email || !password || password.length < 6){
+    $('#authErr').textContent = 'Please enter a valid email and a password of at least 6 characters.';
+    return;
+  }
+  if(isSignup && !displayName){
+    $('#authErr').textContent = 'Please enter a display name.';
+    return;
+  }
+  $('#authBtn').disabled = true; $('#authBtn').textContent = 'Please wait…';
+  try{
+    if(isSignup){
+      const { data, error } = await sb.auth.signUp({ email, password, options: { data: { display_name: displayName } } });
+      if(error) throw error;
+      if(data.session){
+        await loadProfile(data.user.id);
+        showApp();
+      } else {
+        $('#authErr').style.color = 'var(--primary)';
+        $('#authErr').textContent = 'Account created! Check your email to confirm, then log in.';
+        $('#switchMode').click();
+      }
+    } else {
+      const { data, error } = await sb.auth.signInWithPassword({ email, password });
+      if(error) throw error;
+      await loadProfile(data.user.id);
+      showApp();
+    }
+  }catch(e){
+    $('#authErr').style.color = '#c0392b';
+    $('#authErr').textContent = e.message || 'Something went wrong.';
+  }
+  $('#authBtn').disabled = false; $('#authBtn').textContent = isSignup ? 'Create account' : 'Log in';
+});
+
+async function loadProfile(userId){
+  // the trigger in schema.sql creates the profile row at signup; retry briefly in case it's still landing
+  for(let i=0;i<5;i++){
+    const { data } = await sb.from('profiles').select('*').eq('id', userId).maybeSingle();
+    if(data){ myProfile = data; return; }
+    await new Promise(r=>setTimeout(r, 400));
+  }
+}
+
+function initials(name){ return (name||'?').trim().split(/\s+/).map(w=>w[0]).join('').slice(0,2).toUpperCase(); }
+
+function showApp(){
+  $('#authScreen').style.display = 'none';
+  $('#appScreen').classList.add('show');
+  $('#myIdText').textContent = myProfile?.chatwave_id || '—';
+  loadChats();
+}
+
+$('#logoutBtn').addEventListener('click', async ()=>{ await sb.auth.signOut(); });
+
+async function loadChats(){
+  const { data: memberships } = await sb.from('chat_members').select('chat_id').eq('user_id', myProfile.id);
+  if(!memberships?.length){ $('#chatList').innerHTML = '<div style="padding:16px;color:var(--muted);font-size:.85rem;">No chats yet — message someone by their ChatWave ID.</div>'; return; }
+  const chatIds = memberships.map(m=>m.chat_id);
+  const { data: chats } = await sb.from('chats').select('*').in('id', chatIds).order('created_at', { ascending:false });
+  $('#chatList').innerHTML = '';
+  for(const chat of chats){
+    let label = chat.name;
+    if(chat.type === 'direct'){
+      const { data: members } = await sb.from('chat_members').select('user_id, profiles(display_name, chatwave_id)').eq('chat_id', chat.id);
+      const other = members.find(m=>m.user_id !== myProfile.id);
+      label = other?.profiles?.display_name || 'Direct chat';
+    }
+    const el = document.createElement('div');
+    el.className = 'chat-item';
+    el.dataset.id = chat.id;
+    el.innerHTML = '<div class="avatar"></div><div class="name"></div>';
+    el.querySelector('.avatar').textContent = initials(label);
+    el.querySelector('.name').textContent = label;
+    el.addEventListener('click', ()=> openChat(chat.id, label));
+    $('#chatList').appendChild(el);
+  }
+}
+
+$('#newChatForm').addEventListener('submit', async (e)=>{
+  e.preventDefault();
+  const targetId = $('#targetIdInput').value.trim();
+  if(!/^\d{6}$/.test(targetId)) return;
+  if(targetId === myProfile.chatwave_id) return;
+  const { data: target } = await sb.from('profiles').select('*').eq('chatwave_id', targetId).maybeSingle();
+  if(!target){ alert('No ChatWave user found with that ID.'); return; }
+
+  // Does a direct chat between us already exist?
+  const { data: mine } = await sb.from('chat_members').select('chat_id').eq('user_id', myProfile.id);
+  const myChatIds = (mine||[]).map(m=>m.chat_id);
+  let existingId = null;
+  if(myChatIds.length){
+    const { data: theirs } = await sb.from('chat_members').select('chat_id').eq('user_id', target.id).in('chat_id', myChatIds);
+    if(theirs?.length) existingId = theirs[0].chat_id;
+  }
+  if(existingId){ openChat(existingId, target.display_name); $('#targetIdInput').value=''; return; }
+
+  const { data: chat, error } = await sb.from('chats').insert({ type:'direct', created_by: myProfile.id }).select().single();
+  if(error){ alert('Could not start chat.'); return; }
+  await sb.from('chat_members').insert([{ chat_id: chat.id, user_id: myProfile.id, role:'owner' }, { chat_id: chat.id, user_id: target.id, role:'member' }]);
+  $('#targetIdInput').value = '';
+  loadChats();
+  openChat(chat.id, target.display_name);
+});
+
+async function openChat(chatId, label){
+  activeChatId = chatId;
+  document.querySelectorAll('.chat-item').forEach(el=> el.classList.toggle('active', el.dataset.id === chatId));
+  $('#main').innerHTML = `
+    <div id="chatHeader">
+      <button class="back" id="backBtn">←</button>
+      <div class="avatar">${initials(label)}</div>
+      <div style="font-weight:700;">${label}</div>
+    </div>
+    <div id="messages"></div>
+    <div id="composer">
+      <input id="msgInput" placeholder="Type a message">
+      <button id="sendBtn">➤</button>
+    </div>
+  `;
+  $('#main').classList.add('show');
+  $('#sidebar').classList.add('hide');
+  $('#backBtn').addEventListener('click', ()=>{ $('#main').classList.remove('show'); $('#sidebar').classList.remove('hide'); });
+
+  const { data: msgs } = await sb.from('messages').select('*').eq('chat_id', chatId).order('created_at', { ascending:true }).limit(200);
+  renderMessages(msgs || []);
+
+  if(activeSub) sb.removeChannel(activeSub);
+  activeSub = sb.channel('messages-'+chatId)
+    .on('postgres_changes', { event:'INSERT', schema:'public', table:'messages', filter:'chat_id=eq.'+chatId }, payload=>{
+      appendMessage(payload.new);
+    })
+    .subscribe();
+
+  $('#sendBtn').addEventListener('click', sendMessage);
+  $('#msgInput').addEventListener('keydown', e=>{ if(e.key==='Enter') sendMessage(); });
+
+  async function sendMessage(){
+    const text = $('#msgInput').value.trim();
+    if(!text) return;
+    $('#msgInput').value = '';
+    await sb.from('messages').insert({ chat_id: chatId, sender_id: myProfile.id, content: text.slice(0,2000) });
+  }
+}
+
+function renderMessages(msgs){
+  const el = $('#messages');
+  if(!el) return;
+  el.innerHTML = '';
+  msgs.forEach(appendMessage);
+}
+
+function appendMessage(m){
+  const el = $('#messages');
+  if(!el) return;
+  const mine = m.sender_id === myProfile.id;
+  const row = document.createElement('div');
+  row.className = 'row ' + (mine ? 'me' : '');
+  const b = document.createElement('div');
+  b.className = 'bubble ' + (mine ? 'out' : 'in');
+  b.innerHTML = '<div class="text"></div><div class="time"></div>';
+  b.querySelector('.text').textContent = m.content;
+  b.querySelector('.time').textContent = new Date(m.created_at).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' });
+  row.appendChild(b);
+  el.appendChild(row);
+  el.scrollTop = el.scrollHeight;
+}
+</script>
+</body>
+</html>
